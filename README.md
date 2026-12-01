@@ -39,6 +39,7 @@ O app sempre lê e grava primeiro no aparelho, por isso funciona na academia sem
 | `scripts/backup*.mjs`, `decrypt-backup.mjs`, `restore-backup.mjs` | Backup criptografado, abertura e restauração. |
 | `.github/workflows/ci.yml` | Pipeline de CI/CD. |
 | `.github/workflows/backup.yml` | Backup semanal automático. |
+| `.github/workflows/keepalive.yml`, `scripts/keepalive.mjs` | Consulta o banco a cada 3 dias para o Supabase não pausar. |
 
 ## Rodar no seu computador
 
@@ -98,7 +99,7 @@ Limitação conhecida: se dois aparelhos editarem **offline ao mesmo tempo** e u
 4. **Project Settings → API**: copie a *Project URL* e a chave pública para `app/config.js`.
 5. Depois que todos criarem suas contas, desligue **Authentication → Sign In / Providers → Allow new users to sign up** para ninguém mais se cadastrar.
 
-O plano gratuito pausa o projeto após uma semana sem uso. Os dados não se perdem: basta reativar no painel. Enquanto isso o app segue funcionando com os dados do aparelho.
+O plano gratuito pausa o projeto após uma semana sem uso. Para evitar isso, o workflow **Keep-alive** faz uma consulta mínima ao banco a cada 3 dias (usa só a chave pública, sem segredos). Se ele falhar, o GitHub avisa por e-mail: confira se o projeto pausou. Se pausar, os dados não se perdem: basta reativar no painel (*Resume project*). Enquanto isso o app segue funcionando com os dados do aparelho.
 
 ## Contas
 

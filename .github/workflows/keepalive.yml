@@ -1,0 +1,27 @@
+# Mantém o banco do Jhon Fit acordado.
+# O Supabase gratuito pausa o projeto após ~7 dias sem uso (foi o que aconteceu em nov/2026:
+# o backup semanal sozinho não bastou). Uma consulta a cada 3 dias evita a pausa.
+# Não precisa de segredos: usa só a chave pública que já está em app/config.js.
+# Se falhar, o GitHub manda e-mail avisando — sinal de que o projeto pode ter pausado.
+name: Keep-alive
+
+on:
+  schedule:
+    - cron: '23 12 */3 * *'   # a cada 3 dias, 09:23 (horário de Brasília)
+  workflow_dispatch:          # botão "Run workflow" para rodar na hora
+
+permissions:
+  contents: read
+
+jobs:
+  ping:
+    name: Consultar o banco
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Ping no Supabase
+        run: node scripts/keepalive.mjs

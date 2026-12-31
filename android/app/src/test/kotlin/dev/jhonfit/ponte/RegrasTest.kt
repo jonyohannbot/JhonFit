@@ -66,7 +66,7 @@ class RegrasTest {
 
     @Test fun `json tem as mesmas chaves em todos os dias`() {
         val j = paraJson(listOf(DiaDeSaude(hoje, passos = 5), DiaDeSaude(hoje, pesoKg = 80.0)), "u", agora)
-        assertEquals(j.getJSONObject(0).keySet(), j.getJSONObject(1).keySet())
+        assertEquals(j.getJSONObject(0).keys().asSequence().toSet(), j.getJSONObject(1).keys().asSequence().toSet())
         assertTrue(j.getJSONObject(0).isNull("weight"))
     }
 }

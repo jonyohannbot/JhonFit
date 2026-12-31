@@ -185,6 +185,57 @@ function estimateBF(e) {
 }
 
 /* =========================================================
+   Saúde: dados do Samsung Health, trazidos pelo app ponte (pasta android/)
+   ========================================================= */
+let HEALTH = [], healthAt = 0;
+const PONTE_URL = 'https://github.com/jonyohannbot/JhonFit/releases/latest';
+function loadHealthCache() { HEALTH = []; healthAt = 0; try { const h = JSON.parse(DS().getItem(KEY + '.health')); if (Array.isArray(h)) HEALTH = h; } catch (e) { /* sem cópia */ } }
+/* Só roda depois de uma sincronização completa: antes disso, gravar um peso poderia passar por cima do que está na nuvem. */
+async function refreshHealth() {
+  if (!Cloud.lastSyncAt || Date.now() - healthAt < 5 * 6e4) return;
+  healthAt = Date.now();
+  const uidNow = curUid, rows = await Cloud.getHealth(dayKey(Date.now() - 30 * DAY));
+  if (curUid !== uidNow) return;
+  if (!rows) { healthAt = 0; return; }
+  HEALTH = rows;
+  try { DS().setItem(KEY + '.health', JSON.stringify(rows)); } catch (e) { /* armazenamento cheio */ }
+  if (importWeights(rows)) save();
+  const typing = document.activeElement && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+  if (!GATE && !sheetOpen && !typing && ['home', 'body'].includes(route().name)) render(true);
+}
+/* Pesos do Samsung Health entram no histórico do Corpo, um por dia, sem mexer nos dias que já têm registro.
+   settings.healthDay marca até onde já importou: assim um registro que a pessoa apagou não volta.
+   O prefixo "hc-" no id diz à ponte para não mandar este peso de volta. */
+function importWeights(rows) {
+  let n = 0, last = S.settings.healthDay || '';
+  rows.filter(r => num(r.weight) > 0 && r.day > last).forEach(r => {
+    if (!S.body.some(b => b.date === r.day)) {
+      const e = { id: 'hc-' + r.day, date: r.day, weight: +num(r.weight).toFixed(1), waist: '', neck: '', hip: '', bfManual: num(r.body_fat) ? +num(r.body_fat).toFixed(1) : '' };
+      const x = estimateBF(e); e.bf = x.bf ? +x.bf.toFixed(1) : null; e.method = x.method; S.body.push(e);
+    }
+    last = r.day; n++;
+  });
+  if (n) S.settings.healthDay = last;
+  return n;
+}
+function healthCards() {
+  if (!HEALTH.length) return '';
+  const lastOf = k => [...HEALTH].reverse().find(r => num(r[k]) > 0);
+  const wk = dayKey(Date.now() - 7 * DAY), today = dayKey(Date.now());
+  const avg = k => { const v = HEALTH.filter(r => r.day >= wk && r.day < today && num(r[k]) > 0).map(r => num(r[k])); return v.length ? mean(v) : 0; };
+  const when = r => relDay(new Date(r.day + 'T12:00').getTime());
+  const st = lastOf('steps'), sl = lastOf('sleep_min'), hr = lastOf('hr_avg');
+  const card = (icon, lbl, val, sub) => `<div class="stat"><div class="lbl">${ic(icon, 'xs')} ${lbl}</div><div class="val">${val}</div><div class="sub">${sub}</div></div>`;
+  const cards = [
+    st && card('trend', 'Passos', nf(st.steps), when(st)),
+    st && avg('steps') && card('chart', 'Média de passos', nf(avg('steps')), 'últimos 7 dias'),
+    sl && card('clock', 'Sono', fmtDur(sl.sleep_min * 6e4), when(sl)),
+    hr && card('zap', 'Batimentos', nf(hr.hr_avg) + '<small>bpm</small>', `${nf(hr.hr_min)} a ${nf(hr.hr_max)} · ${when(hr)}`),
+  ].filter(Boolean);
+  return cards.length ? `<div class="section-h"><h2>Saúde</h2><span class="muted" style="font-size:12.5px">Samsung Health</span></div><div class="grid2">${cards.join('')}</div>` : '';
+}
+
+/* =========================================================
    Roteamento e render
    ========================================================= */
 let charts = [];
@@ -387,6 +438,7 @@ VIEWS.home = () => {
       <div class="sub">${dW == null ? (lb ? fmtDate(new Date(lb.date + 'T12:00').getTime()) : 'Registre seu peso') : (dW > 0 ? '+' : '') + nf(dW, 1) + ' kg em 30 dias'}</div></div>
     <div class="stat tap" data-a="go" data-to="body"><div class="lbl">${ic('target', 'xs')} Gordura est.</div><div class="val">${lb && lb.bf ? nf(lb.bf, 1) + '<small>%</small>' : '—'}</div><div class="sub">${lb && lb.bf ? esc(lb.method || '') : 'Adicione medidas'}</div></div>
   </div>
+  ${healthCards()}
   <div class="section-h"><h2>Meus treinos</h2><a href="#/routines">Ver todos</a></div>
   ${S.routines.length ? `<div class="list">${S.routines.map(routineRow).join('')}</div>` : `<div class="card empty"><div class="ill">${ic('plus', 'lg')}</div><h4>Nenhum treino criado</h4>Monte seu primeiro treino escolhendo os exercícios.<div class="sp"></div><button class="btn primary auto" data-a="go" data-to="edit/new">${ic('plus', 'sm')} Criar treino</button></div>`}
   <div class="section-h"><h2>Atividade recente</h2>${recent.length ? '<a href="#/routines/hist">Histórico</a>' : ''}</div>
@@ -775,6 +827,9 @@ VIEWS.settings = () => {
       <div class="set-row-line" data-a="setToggle" data-k="vibrate" role="switch" aria-checked="${!!st.vibrate}" tabindex="0"><div class="l"><b>Vibrar ao fim do descanso</b></div><span class="toggle ${st.vibrate ? 'on' : ''}"></span></div>
       <div class="set-row-line" data-a="setToggle" data-k="sound" role="switch" aria-checked="${!!st.sound}" tabindex="0"><div class="l"><b>Som ao fim do descanso</b></div><span class="toggle ${st.sound ? 'on' : ''}"></span></div>
     </div>
+    ${Cloud.enabled && Cloud.user ? `<div class="section-h"><h2>Samsung Health</h2></div>
+    <p class="muted" style="font-size:13.5px;margin:-4px 0 12px">${HEALTH.length ? `Conectado. Dados recebidos até ${fmtDate(new Date(HEALTH[HEALTH.length - 1].day + 'T12:00').getTime())}.` : 'Instale o app Ponte JhonFit no seu Android para trocar treinos, peso, passos, sono e batimentos com o Samsung Health.'}</p>
+    <a class="btn" href="${PONTE_URL}" target="_blank" rel="noopener">${ic('link', 'sm')} Baixar a ponte (Android)</a>` : ''}
     <div class="section-h"><h2>Backup dos dados</h2></div>
     <p class="muted" style="font-size:13.5px;margin:-4px 0 12px">${Cloud.enabled && Cloud.user ? 'Seus dados são salvos na sua conta automaticamente. Um arquivo de backup é uma segurança extra e serve para trazer dados de outro aparelho.' : 'Seus dados ficam só neste aparelho. Exporte um backup de vez em quando (ex.: para o Google Drive).'}</p>
     <div class="btn-row"><button class="btn" data-a="exportData">${ic('download', 'sm')} Exportar</button><label class="btn" style="cursor:pointer">${ic('upload', 'sm')} Importar<input type="file" accept="application/json,.json" data-c="importData" hidden></label></div>
@@ -1135,7 +1190,7 @@ const A = {
     el.setAttribute('aria-pressed', show); el.setAttribute('aria-label', show ? 'Ocultar senha' : 'Mostrar senha'); inp.focus();
   },
   restoreSeed: () => { S.routines.push(...seedRoutines()); save(); toast('Treinos de exemplo adicionados'); go('routines'); },
-  wipe: async () => { if (await confirmSheet({ title: 'Apagar todos os dados?', text: Cloud.enabled && Cloud.user ? 'Treinos, histórico, peso e medidas serão apagados da sua conta, em todos os aparelhos. Exporte um backup antes.' : 'Treinos, histórico, peso e medidas serão apagados deste aparelho. Exporte um backup antes.', ok: 'Apagar tudo', danger: true })) { DS().removeItem(KEY); S = defaults(); S.onboarded = true; save(); go('home'); render(); } },
+  wipe: async () => { if (await confirmSheet({ title: 'Apagar todos os dados?', text: Cloud.enabled && Cloud.user ? 'Treinos, histórico, peso e medidas serão apagados da sua conta, em todos os aparelhos. Exporte um backup antes.' : 'Treinos, histórico, peso e medidas serão apagados deste aparelho. Exporte um backup antes.', ok: 'Apagar tudo', danger: true })) { DS().removeItem(KEY); DS().removeItem(KEY + '.health'); S = defaults(); S.onboarded = true; S.settings.healthDay = dayKey(Date.now()); save(); go('home'); render(); } },
 };
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-a]'); if (!el) return;
@@ -1259,8 +1314,8 @@ async function enterApp(u) {
   if (curUid === u.id) return;
   curUid = u.id; KEY = KEY0 + '.' + u.id;
   const fresh = DS().getItem(KEY) == null;   // primeira vez desta conta neste aparelho
-  loadState();
-  Cloud.attach({ getData: cloudData, merge: mergeData, applyRemote, onStatus: paintSync });
+  loadState(); loadHealthCache();
+  Cloud.attach({ getData: cloudData, merge: mergeData, applyRemote, onStatus: s => { paintSync(); if (s === 'synced') refreshHealth(); } });
   if (fresh) {   // espera a nuvem responder antes de mostrar o app, para não exibir dados vazios por engano
     GATE = { mode: 'boot' }; render();
     await Promise.race([Cloud.syncNow(), new Promise(r => setTimeout(r, 8000))]);
@@ -1274,7 +1329,7 @@ async function enterApp(u) {
   else if (!S.onboarded) setTimeout(onboarding, 400);
 }
 function leaveApp(gate) {
-  curUid = null; KEY = KEY0;
+  curUid = null; KEY = KEY0; HEALTH = []; healthAt = 0;
   if (wl) { wl.release().catch(() => { }); wl = null; }
   S = defaults(); draft = null; justFinished = null;
   if (sheetOpen) hideSheet();
@@ -1336,7 +1391,7 @@ document.addEventListener('submit', async e => {
     setBusy(btn, true, 'Excluindo…');
     try {
       await Cloud.deleteAccount(inp.value);
-      DS().removeItem(KEY);
+      DS().removeItem(KEY); DS().removeItem(KEY + '.health');
       hideSheet(); curUid = null;
       await Cloud.signOut();
       leaveApp({ mode: 'signin', ok: 'Sua conta foi excluída. Obrigado por usar o Jhon Fit.' });

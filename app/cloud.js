@@ -121,7 +121,7 @@
   async function signOut() {
     clearTimeout(timer); timer = null;
     try { await sb.auth.signOut({ scope: 'local' }); } catch (e) { /* offline: limpa só o aparelho */ }
-    user = null; hooks = null; meta = { base: null, dirty: false }; lastSent = '';
+    user = null; hooks = null; meta = { base: null, dirty: false }; lastSent = ''; lastSyncAt = 0;
     authStorage.removeItem(LAST_USER); setStatus('idle');
   }
 
@@ -198,6 +198,17 @@
     }
   }
 
+  /* Passos, sono, batimentos e peso que o app ponte (pasta android/) trouxe do Samsung Health. Só leitura.
+     Devolve null se não deu para ler (sem rede, ou a tabela ainda não foi criada). */
+  async function getHealth(sinceDay) {
+    if (!enabled || !user) return null;
+    try {
+      const { data, error } = await sb.from('health_daily').select('day, steps, sleep_min, hr_min, hr_avg, hr_max, weight, body_fat')
+        .eq('user_id', user.id).gte('day', sinceDay).order('day');
+      return error ? null : data;
+    } catch (e) { return null; }
+  }
+
   /* Dispara a sincronização nos momentos em que ela mais importa */
   if (enabled) {
     window.addEventListener('online', () => syncNow());
@@ -214,7 +225,7 @@
     get remember() { return remember(); },
     get store() { return store(); },
     onAuth: f => authListeners.push(f),
-    attach, markDirty, syncNow,
+    attach, markDirty, syncNow, getHealth,
     get user() { return user; },
     get status() { return status; },
     get pending() { return !!meta.dirty; },

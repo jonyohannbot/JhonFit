@@ -190,3 +190,39 @@ test.describe('acessibilidade (axe, WCAG 2.1 AA)', () => {
     expect(await scan(page)).toEqual([]);
   });
 });
+
+test.describe('Samsung Health', () => {
+  const dia = n => { const d = new Date(Date.now() - n * 864e5); return new Intl.DateTimeFormat('sv-SE', { timeZone: 'America/Sao_Paulo' }).format(d); };
+  const linha = (n, o) => ({ day: dia(n), steps: null, sleep_min: null, hr_min: null, hr_avg: null, hr_max: null, weight: null, body_fat: null, ...o });
+  const body = db => (db.rows.get(USER.id) ? db.rows.get(USER.id).data.body : []);
+
+  test('mostra passos, sono e batimentos e importa o peso sem apagar os dados da nuvem', async ({ page, context }) => {
+    const errors = trackErrors(page);
+    const db = await mockBackend(context);
+    db.rows.set(USER.id, { rev: 3, data: { v: 1, onboarded: true, profile: { name: 'Maria', sex: 'F', birth: '1990-01-01', height: 165 }, settings: { goal: 5 }, routines: [], sessions: [], custom: [],
+      body: [{ id: 'manual', date: dia(2), weight: 70 }] } });
+    db.health = [linha(2, { weight: 99 }), linha(1, { steps: 8000, weight: 69.44, body_fat: 25 }), linha(0, { steps: 4321, sleep_min: 435, hr_min: 52, hr_avg: 71, hr_max: 140 })];
+    await signIn(page);
+    await expect(page.getByRole('heading', { name: 'Saúde', exact: true })).toBeVisible();
+    await expect(page.getByText('4.321')).toBeVisible();
+    await expect(page.getByText('52 a 140')).toBeVisible();
+    await expect.poll(() => body(db).length).toBe(2);
+    const { data } = db.rows.get(USER.id);
+    expect(data.body.find(b => b.id === 'manual').weight).toBe(70);                       // o registro manual vale mais
+    expect(data.body.find(b => b.id === 'hc-' + dia(1))).toMatchObject({ weight: 69.4, bf: 25 });
+    expect(data.profile.name).toBe('Maria');
+    expect(data.settings.goal).toBe(5);
+    const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa']).analyze();
+    expect(violations).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test('peso importado que foi apagado não volta', async ({ page, context }) => {
+    const db = await mockBackend(context);
+    db.rows.set(USER.id, { rev: 1, data: { onboarded: true, settings: { healthDay: dia(1) }, routines: [], sessions: [], custom: [], body: [] } });
+    db.health = [linha(1, { steps: 100, weight: 80 })];
+    await signIn(page);
+    await expect(page.getByRole('heading', { name: 'Saúde', exact: true })).toBeVisible();
+    expect(body(db)).toEqual([]);
+  });
+});

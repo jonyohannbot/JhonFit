@@ -33,7 +33,8 @@ O app sempre lê e grava primeiro no aparelho, por isso funciona na academia sem
 | `app/config.js` | Endereço e chave **pública** do projeto Supabase. |
 | `app/sw.js` | Service worker: cache offline e atualização de versão. |
 | `app/vendor/supabase.js` | Biblioteca do Supabase (cópia local, para funcionar offline). |
-| `supabase/schema.sql` | Tabela e regras de segurança do banco. |
+| `supabase/schema.sql` | Tabelas e regras de segurança do banco. |
+| `android/` | App ponte: troca dados com o Samsung Health ([como funciona](android/README.md)). |
 | `tests/` | Testes automáticos de navegador (Playwright) e de acessibilidade (axe). |
 | `scripts/check.mjs` | Checagens rápidas de estrutura. |
 | `scripts/backup*.mjs`, `decrypt-backup.mjs`, `restore-backup.mjs` | Backup criptografado, abertura e restauração. |
@@ -75,7 +76,7 @@ Os dados dos usuários não são afetados por uma publicação: eles moram no Su
 
 ## Banco de dados
 
-Uma tabela, `user_data`, com uma linha por usuário:
+A tabela principal é `user_data`, com uma linha por usuário (a `health_daily`, com os dados do Samsung Health, está descrita em [`android/README.md`](android/README.md)):
 
 | Coluna | Tipo | Para quê |
 | --- | --- | --- |

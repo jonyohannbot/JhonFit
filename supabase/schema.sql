@@ -41,6 +41,31 @@ grant select, insert, update, delete on public.user_data to authenticated;
 -- "Automatically expose new tables" desligado, então ela também precisa de permissão explícita.
 grant select, insert, update, delete on public.user_data to service_role;
 
+-- 3b) Dados de saúde por dia, trazidos do Samsung Health pelo app ponte (pasta android/).
+--     Tabela separada: a ponte nunca grava em user_data, então não disputa a "rev" com o app web.
+create table if not exists public.health_daily (
+  user_id    uuid not null references auth.users (id) on delete cascade,
+  day        date not null,
+  steps      integer,
+  sleep_min  integer,
+  hr_min     integer,
+  hr_avg     integer,
+  hr_max     integer,
+  weight     numeric(5,2),
+  body_fat   numeric(4,1),
+  updated_at timestamptz not null default now(),
+  primary key (user_id, day)
+);
+comment on table public.health_daily is 'Passos, sono, batimentos e peso do Samsung Health: uma linha por usuário por dia.';
+
+alter table public.health_daily enable row level security;
+drop policy if exists "saúde: só os próprios dados" on public.health_daily;
+create policy "saúde: só os próprios dados" on public.health_daily
+  for all to authenticated using ((select auth.uid()) = user_id) with check ((select auth.uid()) = user_id);
+revoke all on public.health_daily from anon;
+grant select, insert, update, delete on public.health_daily to authenticated;
+grant select, insert, update, delete on public.health_daily to service_role;
+
 -- 4) "Excluir minha conta": o app não pode apagar usuários com a chave pública, então
 --    esta função faz isso no banco. "security definer" = roda com permissão de administrador,
 --    mas só apaga QUEM CHAMOU (auth.uid()). Os dados em user_data somem junto (on delete cascade).
